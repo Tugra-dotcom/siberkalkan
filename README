@@ -1,0 +1,106 @@
+# SiberKalkan — Bireysel Siber Güvenlik & KVKK Mahremiyet Platformu
+
+**SiberKalkan**, bireysel kullanıcıların ve öğrencilerin günlük hayatta karşılaştığı oltalama (phishing/quishing), yapay zekâ araçlarına kişisel veri sızdırma (KVKK/LLM DLP) ve zararlı/metadata içeren dosya paylaşımı risklerini **tek bir yerel web arayüzünde** analiz eden açık kaynaklı bir siber güvenlik platformudur.
+
+Tüm dosya ve metin analizleri **yalnızca bellek (RAM) üzerinde** çalışır; hiçbir kullanıcı verisi diske kaydedilmez veya üçüncü parti bir API'ye gönderilmez.
+
+---
+
+## Temel Modüller
+
+### 1. Oltalama, Sosyal Mühendislik, QR (Quishing) & TLS/SSL Denetimi
+- **Türkçe Sosyal Mühendislik Analizi:** Kargo, icra, e-Devlet, banka ve aciliyet baskısı içeren oltalama kalıplarını tespit eder.
+- **Marka Taklidi (Typosquatting) & URL Yapısal Kontrolü:** Şüpheli TLD'ler, IP tabanlı adresler, punycode/IDN homograph saldırıları ve taklit alan adlarını puanlar.
+- **Canlı TLS/SSL Sertifika İncelemesi:** Python standart `ssl` + `socket` katmanıyla hedef sunucunun TLS protokol sürümünü, şifreleme paketini (cipher), sertifika sağlayıcısını (Issuer), bitiş tarihini ve kalan gün sayısını doğrudan denetler.
+- **OWASP HTTP Güvenlik Başlıkları Kontrolü:** `Strict-Transport-Security`, `Content-Security-Policy`, `X-Frame-Options` ve `X-Content-Type-Options` başlıklarını raporlar.
+- **QR Kod (Quishing) Çözücü:** Yüklenen QR görsellerini OpenCV ile çözerek gizli bağlantıyı açmadan önce tarar.
+
+### 2. KVKK / LLM DLP (Kişisel Veri & Sır Maskeleme)
+- **Algoritmik Doğrulama (Düşük Yanlış Pozitif):** Rastgele sayıları değil, matematiksel olarak geçerli verileri yakalar:
+  - **T.C. Kimlik Numarası** (10. ve 11. hane modülo doğrulaması)
+  - **TR IBAN** (ISO 13616 MOD-97-10 sağlama toplamı)
+  - **Kredi Kartı Numarası** (Luhn algoritması)
+- **Shannon Entropi Tabanlı Sır (Secret) Tespiti:** Metin içindeki yüksek entropili API anahtarları, token'lar ve parola kalıplarını tespit edip maskeler.
+- **Tek Tıkla Maskeleme:** ChatGPT, Gemini veya diğer LLM araçlarına yapıştırmadan önce kişisel verileri `[TCKN_MASKELENDI]`, `[IBAN_MASKELENDI]` gibi yer tutucularla değiştirir.
+
+### 3. Dosya Güvenliği & Metadata (EXIF / PDF) Arındırma
+- **Magic Bytes (Dosya İmzası) Doğrulaması:** Uzantısı değiştirilmiş sahte dosyaları (ör. `.jpg` veya `.pdf` gibi görünen çalıştırılabilir dosyaları) dosya başlık baytlarından yakalar.
+- **Çift Uzantı & EICAR Tespiti:** `fatura.pdf.exe` gibi aldatıcı isimlendirmeleri ve standart EICAR test imzasını işaretler.
+- **Metadata Analizi & Temizleme:** JPEG/PNG görsellerdeki EXIF/GPS bilgilerini ve PDF belgelerindeki yazar/yazılım üst verilerini raporlar; tek tıkla **temizlenmiş kopyasını** indirilebilir olarak üretir.
+
+### 4. Analist Çıktıları & Otomatik Testler
+- **Tek Tıkla JSON Raporu:** Her üç modülün analiz çıktısı makine tarafından okunabilir `.json` raporu olarak indirilebilir.
+- **Otomatik Güvenlik Test Paketi:** `test_engine.py` içinde 10 adet `unittest` senaryosu ile tüm doğrulama ve tespit kuralları otomatik olarak doğrulanır.
+
+---
+
+## Güvenlik ve Mahremiyet Mimarisi
+
+- **Sıfır Kalıcı Veri (Zero Disk Persistence):** Yüklenen dosyalar ve metinler yalnızca işlem süresince RAM'de tutulur (`MAX_CONTENT_LENGTH = 10 MB`).
+- **OWASP Sıkılaştırılmış Yanıt Başlıkları:** `app.py` kendi sunduğu tüm yanıtlara aşağıdaki başlıkları otomatik ekler:
+  - `Content-Security-Policy`
+  - `X-Frame-Options: DENY`
+  - `X-Content-Type-Options: nosniff`
+  - `Referrer-Policy: no-referrer`
+  - `Permissions-Policy: geolocation=(), microphone=(), camera=()`
+
+---
+
+## Kurulum ve Çalıştırma
+
+### Gereksinimler
+- Python 3.10 veya üzeri
+
+### 1. Bağımlılıkları Yükleyin
+```bash
+pip install -r requirements.txt
+```
+
+### 2. Otomatik Güvenlik Testlerini Çalıştırın
+```bash
+python -m unittest test_engine.py -v
+```
+
+### 3. Uygulamayı Başlatın
+```bash
+python app.py
+```
+
+Tarayıcınızda şu adresi açın:
+```text
+http://localhost:5000
+```
+
+---
+
+## REST API Uç Noktaları
+
+| Yöntem | Uç Nokta | Açıklama |
+| :--- | :--- | :--- |
+| `GET` | `/` | SiberKalkan SOC web arayüzünü sunar |
+| `POST` | `/api/analyze-text` | Metin ve URL'lerde oltalama, TLS/SSL ve OWASP başlık analizi yapar |
+| `POST` | `/api/mask-pii` | Metindeki TCKN, IBAN, kredi kartı, e-posta, telefon ve sırları maskeler |
+| `POST` | `/api/decode-qr` | Yüklenen QR kod görselini çözer ve içeriğini analiz eder |
+| `POST` | `/api/analyze-file` | Dosya imzası (magic bytes), çift uzantı, EICAR ve metadata kontrolü yapar |
+| `POST` | `/api/sanitize-file` | JPEG, PNG veya PDF dosyasının metadata bilgilerini temizleyip indirir |
+
+---
+
+## Proje Yapısı
+
+```text
+siberkalkan/
+├── app.py              # OWASP sıkılaştırılmış Flask sunucusu ve REST API
+├── security_engine.py  # Oltalama, TLS/SSL, KVKK DLP, QR ve dosya analiz motoru
+├── index.html          # Tek sayfalık karanlık tema SOC web arayüzü
+├── test_engine.py      # 10 senaryoluk otomatik unittest güvenlik test paketi
+├── requirements.txt    # Python bağımlılık listesi
+├── .gitignore          # Git tarafından yok sayılacak geçici dosyalar
+└── README.md           # Proje dokümantasyonu
+```
+
+---
+
+## Lisans
+
+Bu proje eğitim ve bireysel siber güvenlik farkındalığı amacıyla geliştirilmiştir.
